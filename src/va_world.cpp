@@ -1,3 +1,5 @@
+// AI-created
+
 #include "va_world.h"
 
 #include <godot_cpp/classes/display_server.hpp>
@@ -12,7 +14,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
-#include "openal/al_manager.h"
+#include "backend/va_audio_backend.h"
 #include "va_conversion_plugin.h"
 #include "va_conversions.h"
 #include "va_debug_window_check.h"
@@ -66,21 +68,24 @@ void VAWorld::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_master_volume", "value"), &VAWorld::set_master_volume);
     ClassDB::bind_method(D_METHOD("get_distance_model"), &VAWorld::get_distance_model);
     ClassDB::bind_method(D_METHOD("set_distance_model", "value"), &VAWorld::set_distance_model);
+    ClassDB::bind_method(D_METHOD("get_doppler_scale"), &VAWorld::get_doppler_scale);
+    ClassDB::bind_method(D_METHOD("set_doppler_scale", "value"), &VAWorld::set_doppler_scale);
     ClassDB::bind_method(D_METHOD("get_reverb_only"), &VAWorld::get_reverb_only);
     ClassDB::bind_method(D_METHOD("set_reverb_only", "value"), &VAWorld::set_reverb_only);
 
-    // OpenAL settings, forwarded to the ALManager singleton - if multiple VAWorlds exist in a scene, the last write wins.
-    ADD_GROUP("OpenAL", "");
+    // Audio backend settings, forwarded to the VAAudioBackend singleton - if multiple VAWorlds exist in a scene, the last write wins.
+    ADD_GROUP("Audio Backend", "");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "master_volume"), "set_master_volume", "get_master_volume");
-    // Matches vaudio-godot-mono-openal-2d's ALDistanceModel enum order/values (AL/al.h).
-    ADD_PROPERTY(PropertyInfo(Variant::INT, "distance_model", PROPERTY_HINT_ENUM, "None:0,InverseDistance:53249,InverseDistanceClamped:53250,LinearDistance:53251,LinearDistanceClamped:53252,ExponentDistance:53253,ExponentDistanceClamped:53254"), "set_distance_model", "get_distance_model");
+    // VADistanceModel values, the same as the C# plugin's
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "distance_model", PROPERTY_HINT_ENUM, VA_DISTANCE_MODEL_HINT), "set_distance_model", "get_distance_model");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "doppler_scale", PROPERTY_HINT_RANGE, "0.0,4.0,0.01,or_greater"), "set_doppler_scale", "get_doppler_scale");
     ADD_PROPERTY(PropertyInfo(Variant::BOOL, "reverb_only"), "set_reverb_only", "get_reverb_only");
 
-    ClassDB::bind_method(D_METHOD("get_maximum_grouped_eax_count"), &VAWorld::get_maximum_grouped_eax_count);
-    ClassDB::bind_method(D_METHOD("set_maximum_grouped_eax_count", "value"), &VAWorld::set_maximum_grouped_eax_count);
+    ClassDB::bind_method(D_METHOD("get_maximum_grouped_reverb_count"), &VAWorld::get_maximum_grouped_reverb_count);
+    ClassDB::bind_method(D_METHOD("set_maximum_grouped_reverb_count", "value"), &VAWorld::set_maximum_grouped_reverb_count);
 
     ADD_GROUP("Reverb", "");
-    ADD_PROPERTY(PropertyInfo(Variant::INT, "maximum_grouped_eax_count", PROPERTY_HINT_RANGE, "1,32,1,or_greater"), "set_maximum_grouped_eax_count", "get_maximum_grouped_eax_count");
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "maximum_grouped_reverb_count", PROPERTY_HINT_RANGE, "1,32,1,or_greater"), "set_maximum_grouped_reverb_count", "get_maximum_grouped_reverb_count");
 
     ClassDB::bind_method(D_METHOD("get_meters_per_unit"), &VAWorld::get_meters_per_unit);
     ClassDB::bind_method(D_METHOD("set_meters_per_unit", "value"), &VAWorld::set_meters_per_unit);
@@ -97,7 +102,7 @@ void VAWorld::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_reference_frequency_hf"), &VAWorld::get_reference_frequency_hf);
     ClassDB::bind_method(D_METHOD("set_reference_frequency_hf", "value"), &VAWorld::set_reference_frequency_hf);
 
-    // meters_per_unit/speed_of_sound are also forwarded to the process-wide ALManager singleton (see va_world_properties.cpp), same last-write-wins caveat as OpenAL group properties above.
+    // meters_per_unit/speed_of_sound are also forwarded to the process-wide VAAudioBackend singleton (see va_world_properties.cpp), same last-write-wins caveat as the Audio Backend group properties above.
     ADD_GROUP("AirAbsorption", "");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "meters_per_unit", PROPERTY_HINT_RANGE, "0.0001,1.0,or_greater"), "set_meters_per_unit", "get_meters_per_unit");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_of_sound", PROPERTY_HINT_RANGE, "0.0001,1000.0,1,or_greater"), "set_speed_of_sound", "get_speed_of_sound");
@@ -147,11 +152,11 @@ void VAWorld::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_preparation_time"), &VAWorld::get_preparation_time);
     ClassDB::bind_method(D_METHOD("get_analysis_time"), &VAWorld::get_analysis_time);
 
-    // Read-only GroupedEAX stats, same no-ADD_PROPERTY rationale as the timing stats above.
-    ClassDB::bind_method(D_METHOD("get_grouped_eax_count"), &VAWorld::get_grouped_eax_count);
-    ClassDB::bind_method(D_METHOD("get_grouped_eax_gain_lf", "index"), &VAWorld::get_grouped_eax_gain_lf);
-    ClassDB::bind_method(D_METHOD("get_grouped_eax_gain_hf", "index"), &VAWorld::get_grouped_eax_gain_hf);
-    ClassDB::bind_method(D_METHOD("get_grouped_eax_decay_time", "index"), &VAWorld::get_grouped_eax_decay_time);
+    // Read-only GroupedReverb stats, same no-ADD_PROPERTY rationale as the timing stats above.
+    ClassDB::bind_method(D_METHOD("get_grouped_reverb_count"), &VAWorld::get_grouped_reverb_count);
+    ClassDB::bind_method(D_METHOD("get_grouped_reverb_gain_lf", "index"), &VAWorld::get_grouped_reverb_gain_lf);
+    ClassDB::bind_method(D_METHOD("get_grouped_reverb_gain_hf", "index"), &VAWorld::get_grouped_reverb_gain_hf);
+    ClassDB::bind_method(D_METHOD("get_grouped_reverb_decay_time", "index"), &VAWorld::get_grouped_reverb_decay_time);
 
     // No signal on purpose - it would fire inside vaWorldUpdate, and a handler that edits the world would re-enter it
     ClassDB::bind_method(D_METHOD("get_raytrace_count"), &VAWorld::get_raytrace_count);
@@ -168,6 +173,8 @@ void VAWorld::_bind_methods()
 
 VAWorld::VAWorld()
 {
+    VAAudioBackend::add_device_listener(this);
+
     // The world should only exist at runtime, not in the editor; world stays nullptr and every other method already null-checks it.
     if (IS_EDITOR_HINT())
         return;
@@ -184,11 +191,12 @@ VAWorld::VAWorld()
     set_position(get_position());
     set_bounds_size(bounds_size);
     set_epsilon(epsilon);
-    set_maximum_grouped_eax_count(maximum_grouped_eax_count);
+    set_maximum_grouped_reverb_count(maximum_grouped_reverb_count);
     set_meters_per_unit(meters_per_unit);
     set_speed_of_sound(speed_of_sound);
     set_master_volume(master_volume);
     set_distance_model(distance_model);
+    set_doppler_scale(doppler_scale);
     set_reverb_only(reverb_only);
     set_humidity(humidity);
     set_temperature(temperature);
@@ -202,8 +210,11 @@ VAWorld::VAWorld()
     set_rendering_enabled(rendering_enabled);
     set_visualisation_scale(visualisation_scale);
 
-    // ALManager is initialized at GDExtension module-init time, so it's safe to create AL objects here.
-    listener_reverb_effect.create();
+    // VAAudioBackend is initialized at GDExtension module-init time, so it's safe to create backend objects here. Silent until its first reverb, and kept when re-entering the tree, since sources may still point at it
+    VAAudioBackend *manager = VAAudioBackend::get_singleton();
+
+    if (!listener_reverb_effect && manager)
+        listener_reverb_effect = manager->create_reverb_effect();
 
     set_process(true);
 }
@@ -292,24 +303,21 @@ void VAWorld::_process(double delta)
         return;
     }
 
-    if (ALManager *manager = ALManager::get_singleton())
-        manager->check_device_connected();
+    VAAudioBackend *manager = VAAudioBackend::get_singleton();
 
-    if (listener)
+    if (manager)
+        manager->update();
+
+    if (listener && manager)
     {
-        ALManager *manager = ALManager::get_singleton();
+        Vector2 position = listener->get_global_position();
+        float rotation = listener->get_global_rotation();
+        // Top-down: rotation 0 faces screen-up. Up is -Z because Godot's Y-down XY plane is mirrored relative to the audio backend's right-handed space.
+        Vector3 forward(sinf(rotation), -cosf(rotation), 0.0f);
+        Vector3 up(0.0f, 0.0f, -1.0f);
 
-        if (manager && manager->is_initialized())
-        {
-            Vector2 position = listener->get_global_position();
-            float rotation = listener->get_global_rotation();
-            // Top-down: rotation 0 faces screen-up. Up is -Z because Godot's Y-down XY plane is mirrored relative to OpenAL's right-handed space.
-            Vector3 forward(sinf(rotation), -cosf(rotation), 0.0f);
-            Vector3 up(0.0f, 0.0f, -1.0f);
-
-            manager->set_listener_position(Vector3(position.x, position.y, 0.0f));
-            manager->set_listener_orientation(forward, up);
-        }
+        manager->set_listener_position(Vector3(position.x, position.y, 0.0f));
+        manager->set_listener_orientation(forward, up);
     }
 
     if (world)
@@ -366,67 +374,12 @@ float VAWorld::get_screen_content_scale()
     return scale > 0.0f ? scale : 1.0f;
 }
 
-void VAWorld::on_reverb_updated()
+Vector3 VAWorld::get_grouped_reverb_pan(const VAVector &relative_direction) const
 {
-    if (!listener || !listener->get_handle())
-    {
-        // Don't warn during teardown - a reverb update can still be in flight after the listener node has unregistered but before this VAWorld node is destroyed.
-        if (!warned_missing_listener && !is_shutting_down)
-        {
-            VA_WARN_NAMED("Has no VAListener node, so reverb cannot be updated. ", MISSING_LISTENER_HINT);
-            warned_missing_listener = true;
-        }
-
-        return;
-    }
-
-    VAEAXReverb *eax = vaEmitterGetEAX(listener->get_handle());
-
-    if (eax)
-    {
-        listener_reverb_effect.set_params(CopyReverbParams(eax));
-    }
-
-    int grouped_eax_count = vaWorldGetGroupedEAXCount(world);
-    const VAEAXReverb **grouped_eax = vaWorldGetGroupedEAX(world);
-
-    for (int i = 0; i < grouped_eax_count; i++)
-    {
-        if ((int)grouped_reverb_effects.size() <= i)
-        {
-            std::unique_ptr<ALReverbEffect> new_effect = std::make_unique<ALReverbEffect>();
-            new_effect->create();
-            grouped_reverb_effects.push_back(std::move(new_effect));
-        }
-
-        VAEAXReverbParams params = CopyReverbParams(grouped_eax[i]);
-
-        // Blend in this slot's gain/direction relative to the listener, so a grouped zone the listener hasn't raytraced
-        // yet holds its last pan rather than snapping to silence/center - vaEAXReverbGetRelative* return NULL for "no entry yet".
-        float *relative_gain = vaEAXReverbGetRelativeGain(grouped_eax[i], listener->get_handle());
-        VAVector *relative_direction = vaEAXReverbGetRelativeDirection(grouped_eax[i], listener->get_handle());
-
-        if (relative_gain)
-        {
-            params.effectSlotGain = MIN(1.0f, MAX(0.0f, *relative_gain));
-        }
-
-        if (relative_direction)
-        {
-            // Matches VAWorldReverbDimension.cs's ApplyGroupedEAXPan. The SDK returns listener space (X+ right, Y+ forward), and EFX pan is X+ right, Z+ forward
-            VAVector pan = {};
-            vaWorldCalculateListenerRelativePan(world, *relative_direction, listener->get_global_rotation(), &pan);
-
-            params.reflectionsPan[0] = pan.x;
-            params.reflectionsPan[1] = 0.0f;
-            params.reflectionsPan[2] = pan.y;
-            params.lateReverbPan[0] = pan.x;
-            params.lateReverbPan[1] = 0.0f;
-            params.lateReverbPan[2] = pan.y;
-        }
-
-        grouped_reverb_effects[i]->set_params(params);
-    }
+    // Matches VAWorldReverbDimension.cs's GetGroupedReverbPan. The SDK returns listener space (X+ right, Y+ forward), and the pan is X+ right, Z+ forward
+    VAVector pan = {};
+    vaWorldCalculateListenerRelativePan(world, relative_direction, listener->get_global_rotation(), &pan);
+    return Vector3(pan.x, 0.0f, pan.y);
 }
 
 } // namespace va_godot

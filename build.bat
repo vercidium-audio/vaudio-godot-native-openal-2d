@@ -1,3 +1,5 @@
+rem AI-created
+
 @echo off
 setlocal
 
@@ -22,7 +24,7 @@ for %%A in (x86_64 arm64) do (
     )
 )
 
-set ADDON_DIR=addons\vaudio-godot-native-openal-2d
+set ADDON_DIR=addons\vaudio-godot-native-2d
 
 rem Copies bin\windows and bin\windows-arm64 (the plugin, vaudionative, OpenAL, and the debug window + GLFW when vendored) into each addon folder
 setlocal enabledelayedexpansion
@@ -36,7 +38,7 @@ for %%V in (VAUDIO_RELEASE_DIR VAUDIO_DEMO_ADDON_DIR) do (
             if not exist "!DEST!\bin\%%P" mkdir "!DEST!\bin\%%P"
             for %%F in ("%ADDON_DIR%\bin\%%P\*.dll" "%ADDON_DIR%\bin\%%P\*.exe") do copy /y "%%~F" "!DEST!\bin\%%P\" >nul
         )
-        for %%F in (plugin.cfg plugin.gd vaudio_godot_native_openal_2d.gdextension) do copy /y "%ADDON_DIR%\%%F" "!DEST!\" >nul
+        for %%F in (plugin.cfg plugin.gd vaudio_godot_native_2d.gdextension) do copy /y "%ADDON_DIR%\%%F" "!DEST!\" >nul
     )
 )
 
